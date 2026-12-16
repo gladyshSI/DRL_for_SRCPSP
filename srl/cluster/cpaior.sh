@@ -8,12 +8,17 @@ container="${CPAIOR_CONTAINER:-/apps/containerCollections/CUDA12/pytorch-NGC-25-
 cp_home="${CPAIOR_CP_HOME:-/apps/CPLEX_Studio2211}"
 runtime=(singularity exec)
 case "$stage" in
+    objective-cuda)
+        partition=RTX8000Nodes
+        device=cuda
+        runtime+=(--nv)
+        ;;
     timing-cuda|series-cuda|checkpoint-cuda)
         partition=RTX6000Node
         device=cuda
         runtime+=(--nv)
         ;;
-    diagnostic-g|one-plan|timing-cpu|series-cpu|offline|checkpoint-cpu|checkpoint-cp)
+    diagnostic-g|one-plan|timing-cpu|series-cpu|offline|checkpoint-cpu|checkpoint-cp|objective-cpu)
         partition=24CPUNodes
         device=cpu
         export CUDA_VISIBLE_DEVICES=""
@@ -38,6 +43,7 @@ export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 export MKL_NUM_THREADS="$OMP_NUM_THREADS" OPENBLAS_NUM_THREADS="$OMP_NUM_THREADS"
 cd "$root"
 case "$stage" in
+    objective-*) exec srun "${runtime[@]}" -m srl.cpaior.objective_comparison worker "$@" ;;
     checkpoint-*) exec srun "${runtime[@]}" -m srl.cpaior.checkpoint_benchmark worker "${cp[@]}" "$@" ;;
     series-*) exec srun "${runtime[@]}" -m srl.cpaior.runner run "${cp[@]}" "$@" --device "$device" ;;
     offline) exec srun "${runtime[@]}" -m srl.cpaior.offline "$@" ;;

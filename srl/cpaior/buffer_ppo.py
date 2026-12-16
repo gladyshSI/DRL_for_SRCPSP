@@ -14,11 +14,11 @@ from rl.duration_samplers import derive_seed
 from rl.matching_adapter import solve_progress_matching
 from rl.policy_factory import state_fingerprint
 from rl.scheduling_env import SchedulingEnv
-from srl.cpaior.assignment_srl import REWARD_VERSION, episode_reward_bank, monitoring_bank, write_episode_plot
+from srl.cpaior.assignment_srl import episode_reward_bank, monitoring_bank, write_episode_plot
 from srl.cpaior.baselines import BaselineResult, _inputs, greedy_snapshot, snapshot_schedule
 from srl.cpaior.cohort import _publish_json
 from srl.cpaior.protocol import LearnerRecord, integer, require_text
-from srl.cpaior.scoring import DenseEpisodeReward, score_empirical
+from srl.cpaior.scoring import DenseEpisodeReward, reward_version, score_training_plan
 
 METHOD = "buffer_ppo"
 
@@ -156,7 +156,7 @@ class BufferPPO:
     @torch.no_grad()
     def _collect(self, project, history, problem, bank, prefix_id, behavior_version, *,
                  choose_matching=None, choose_buffers=None, on_cost=None):
-        reward = DenseEpisodeReward(project, history, bank)
+        reward = DenseEpisodeReward(project, history, bank, self.manifest.training_objective)
         env = SchedulingEnv()
         graph = env.reset(problem)
         transitions, all_bits = [], [0] * project.n_jobs
@@ -265,17 +265,20 @@ class BufferPPO:
             returns.extend(ret)
             monitoring_start = perf_counter()
             timings["collection"] += monitoring_start - tick
-            monitored = score_empirical(project, plan, monitor)
+            monitored = score_training_plan(project, plan, monitor, self.manifest.training_objective)
+            training_metrics = score_training_plan(project, plan, bank, self.manifest.training_objective)
             timings["monitoring"] += perf_counter() - monitoring_start
             trace = {"case_id": self.case_id, "method": METHOD, "seed": self.seed, "series_id": self.series_id,
                      "history": prefix.h, "prefix_id": prefix_id, "episode": episode_offset + index,
                      "completed_episodes": self.completed_episodes + index, "plan_hash": plan.plan_hash,
-                     "policy_version": behavior_version, "reward_version": REWARD_VERSION,
+                     "policy_version": behavior_version, "reward_version": reward_version(self.manifest.training_objective),
                      "empirical_cost": cost, "planned_length": plan.planned_length,
-                     "mean_start_delay": cost - plan.planned_length, "scaled_return": total,
+                     "mean_start_delay": training_metrics["expected_start_deviation"],
+                     "expected_makespan": training_metrics["expected_makespan"],
+                     "training_objective": self.manifest.training_objective, "scaled_return": total,
                      "step_rewards": [step.reward for step in trajectory], "construction_steps": len(trajectory),
                      "bank_id": bank.ref.bank_id, "pmf_hash": bank.ref.pmf_hash,
-                     "monitored_cost": monitored.cost, "monitoring_bank_id": monitor.ref.bank_id,
+                     "monitored_cost": monitored["cost"], "monitoring_bank_id": monitor.ref.bank_id,
                      "seconds": perf_counter() - tick}
             if include_actions:
                 trace["actions"] = [{"matching": step.matching.tolist(), "buffers": step.buffers.tolist(),

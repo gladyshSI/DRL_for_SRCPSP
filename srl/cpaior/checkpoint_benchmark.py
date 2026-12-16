@@ -2,7 +2,7 @@
 
 import argparse
 import csv
-from dataclasses import asdict, replace
+from dataclasses import replace
 from io import StringIO
 import json
 import os
@@ -20,10 +20,11 @@ from srl.cpaior.fixed_order_cp import METHOD as FIXED, build_fixed_order_baselin
 from srl.cpaior.history import EmpiricalHistory
 from srl.cpaior.joint_srl_ppo import JointSRLPPO
 from srl.cpaior.laws import _validate_pmf
-from srl.cpaior.manifest import DEFAULT_MANIFEST, CheckpointManifest, load_manifest
+from srl.cpaior.manifest import DEFAULT_MANIFEST, CheckpointManifest, load_manifest, manifest_settings
 from srl.cpaior.protocol import ObservationPrefix, PlanSnapshot, PublicProject, fingerprint, integer
 from srl.cpaior.runner import ADAPTIVE, FROZEN, read_json
-from srl.cpaior.scoring import AGGREGATE_SCORER_VERSION, score_checkpoint_plan, score_held_out
+from srl.cpaior.scoring import AGGREGATE_SCORER_VERSION, LEGACY_OBJECTIVE, reward_version, score_checkpoint_plan, score_held_out
+from srl.cpaior.scheduler_io import output_path
 from srl.cpaior.streams import HeldOutBank, PhysicalStream, prepare_streams, read_held_out_pmfs
 
 BENCHMARK_MANIFEST = DEFAULT_MANIFEST.with_name("checkpoint_benchmark.json")
@@ -66,17 +67,10 @@ def tasks(manifest, laws, *, pilot=False):
         yield f"{case.case_id}/{diagnostic}", "checkpoint-cpu", ()
 
 
-def output_path(root, key):
-    parts = key.split("/")
-    if len(parts) == 4:
-        return root / "results" / Path(*parts[:3]) / "score.json"
-    if len(parts) == 3:
-        return root / "results" / Path(*parts) / "plan.json"
-    return root / "results" / parts[0] / f"{parts[1]}.json"
-
 
 def design(manifest):
-    return {"version": STUDY_VERSION, "manifest": fingerprint(asdict(manifest)),
+    settings = manifest_settings(manifest)
+    return {"version": STUDY_VERSION, "manifest": fingerprint(settings),
             "checkpoint_rule": manifest.checkpoint_rule, "checkpoints": list(manifest.checkpoints),
             "rollout_episodes": ROLLOUT_EPISODES, "learner_seed": 0, "replicate": 0,
             "scorer": AGGREGATE_SCORER_VERSION}
@@ -165,6 +159,9 @@ def train_best(manifest, project, history, case, method, episodes, *, device="cu
             or len({row["reward_bank_id"] for row in trace}) != episodes):
         raise ValueError("Training did not record the expected episode and bank provenance")
     return best["plan"], {"status": "trained", "best_episode": best["episode"],
+                          "training_objective": manifest.training_objective,
+                          "selection_objective": manifest.training_objective,
+                          "reward_version": reward_version(manifest.training_objective),
                           "empirical_objective": best["objective"], "episodes": trace,
                           "seconds": perf_counter() - started,
                           "peak_gpu_bytes": torch.cuda.max_memory_allocated() if device == "cuda" else None}
@@ -230,10 +227,11 @@ def published_plan(root, key, protocol_id, project, prefix):
     return parent, plan
 
 
-def evaluate(manifest, root, case, project, plan, *, chunk_size):
+def evaluate(manifest, root, case, project, plan, *, chunk_size, cache_root=None):
     bank = held_out(root, case, project, manifest)
     identity = fingerprint([case.case_id, bank.ref.bank_id, plan.plan_hash, AGGREGATE_SCORER_VERSION])
-    target = root / "score-cache" / case.case_id / f"{identity}.json"
+    cache_root = root if cache_root is None else cache_root
+    target = cache_root / "score-cache" / case.case_id / f"{identity}.json"
     with exclusive_lock(target.with_suffix(".lock"), blocking=True):
         if not target.exists():
             score = score_checkpoint_plan(project, plan, bank, chunk_size=chunk_size)

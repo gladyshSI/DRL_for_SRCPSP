@@ -9,12 +9,11 @@ import shutil
 import subprocess
 from time import time
 
-from srl.cplex_scratch_comparison.common import exclusive_lock
-from srl.cpaior.checkpoint_benchmark import design, output_path, read_lock
-from srl.cpaior.cohort import _publish_json
-from srl.cpaior.final_runs import ACTIVE
-from srl.cpaior.protocol import fingerprint
-from srl.cpaior.runner import read_json
+from srl.cpaior.scheduler_io import exclusive_lock, fingerprint, output_path, _publish_json, read_json
+
+
+ACTIVE = {"PENDING", "RUNNING", "CONFIGURING", "COMPLETING", "RESIZING", "SUSPENDED",
+          "REQUEUED", "REQUEUE_FED", "REQUEUE_HOLD", "SIGNALING", "STAGE_OUT"}
 
 
 @dataclass(frozen=True)
@@ -26,6 +25,11 @@ class Allocation:
 
 
 def _scheduler(*args):
+    if shutil.which(args[0]) is None:
+        raise RuntimeError(
+            f"Slurm command {args[0]!r} is unavailable. Run submission and live status on the cluster "
+            "login host using bash srl/cluster/compare_cpaior_objectives.sh submit (or status)."
+        )
     return subprocess.check_output(args, text=True, encoding="utf-8").splitlines()
 
 
@@ -89,6 +93,8 @@ def task_states(root, tasks, *, live=None):
 
 
 def dispatch(manifest_path, manifest, root, tasks, *, pilot, live):
+    from srl.cpaior.checkpoint_benchmark import design, read_lock
+
     if live:
         if read_json(root / "design.json") != design(manifest):
             raise ValueError("Run prepare for the selected laws before submitting")

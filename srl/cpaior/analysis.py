@@ -14,7 +14,7 @@ from srl.cplex_scratch_comparison.common import file_hash
 from srl.cpaior.analysis_archive import CaseArchive, CaseJournals, _require, read_series
 from srl.cpaior.analysis_distance import join_objective_distances, read_case_distances
 from srl.cpaior.final_runs import series_path
-from srl.cpaior.manifest import DEFAULT_MANIFEST, load_manifest
+from srl.cpaior.manifest import manifest_settings, DEFAULT_MANIFEST, load_manifest
 from srl.cpaior.offline import verify_deployment
 from srl.cpaior.pilot import ROUTES
 from srl.cpaior.protocol import PublicProject, fingerprint, integer
@@ -40,7 +40,7 @@ def protocol_inputs(manifest, path):
     expected_matrix = inventory(manifest, sorted({row["replicate"] for row in matrix}),
                                 sorted({row["learner_seed"] for row in matrix}))
     episodes = integer(protocol["episodes"], "Episode budget", 1)
-    _require(protocol["schema_version"] == 1 and protocol["manifest_hash"] == fingerprint(asdict(manifest))
+    _require(protocol["schema_version"] == 1 and protocol["manifest_hash"] == fingerprint(manifest_settings(manifest))
              and fingerprint(matrix) == fingerprint(expected_matrix)
              and fingerprint(protocol["primary_contrast"]) == fingerprint(primary_design(manifest))
              and 0 < protocol["practical_margin"] < float("inf")
@@ -615,7 +615,7 @@ def analyze(manifest, *, protocol_path, deployment_path, offline_root, runs_root
     tables["cohort_statistics"].extend(_cohort_statistics(tables["case_statistics"], cases, margin))
     tables["downside"].extend(_downside(tables["endpoints"], cases))
     case_complete = all(row["status"] == "verified" for row in case_status)
-    status = {"schema_version": 1, "split": manifest.split, "manifest_hash": fingerprint(asdict(manifest)),
+    status = {"schema_version": 1, "split": manifest.split, "manifest_hash": fingerprint(manifest_settings(manifest)),
               "protocol_path": str(protocol_path), "deployment_path": str(deployment_path),
               "offline_root": str(offline_root), "lock_status": lock_status, "deployment_sha256": deployment_hash,
               "protocol_sha256": file_hash(protocol_path) if protocol is not None else None,

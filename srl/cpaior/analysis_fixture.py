@@ -15,7 +15,7 @@ from srl.cpaior.final_runs import audit_journal, freeze_deployments, series_path
 from srl.cpaior.fixed_order_cp import FixedOrderResult, FixedOrderSolve
 from srl.cpaior.fixed_order_fixture import fixture_inputs
 from srl.cpaior.history import EmpiricalHistory
-from srl.cpaior.manifest import CPSettings, GraphSettings, LAW_IDS, CohortManifest
+from srl.cpaior.manifest import manifest_settings, CPSettings, GraphSettings, LAW_IDS, CohortManifest
 from srl.cpaior.offline import score_case
 from srl.cpaior.pilot import diagnostic_g, fixed_prefix_search
 from srl.cpaior.protocol import (
@@ -214,11 +214,11 @@ def build_fixture(root, manifest, *, replicates=(0,), seeds=(0,), episodes=2, pi
     cases = {case.case_id: case for case in manifest.cases()}
     projects = {graph.graph_id: _project(graph) for graph in manifest.graphs()}
     _publish_json(root / "manifest.json", {
-        **asdict(manifest), "schema_version": 1, "checkpoint_rule": "pow2_minus_one",
+        **manifest_settings(manifest), "schema_version": 1, "checkpoint_rule": "pow2_minus_one",
         "graphs_by_size": dict(manifest.graphs_by_size),
         "graph_settings_by_size": {size: asdict(settings) for size, settings in manifest.graph_settings_by_size}})
     protocol_path, deployment_path = root / "protocol-lock.json", root / "deployment-lock.json"
-    _publish_json(protocol_path, {"schema_version": 1, "manifest_hash": fingerprint(asdict(manifest)),
+    _publish_json(protocol_path, {"schema_version": 1, "manifest_hash": fingerprint(manifest_settings(manifest)),
                                   "matrix": matrix, "episodes": episodes, "practical_margin": 1.0,
                                   "primary_contrast": primary_design(manifest),
                                   "pilot_provenance": _fixture_pilots(root) if pilots else {}})

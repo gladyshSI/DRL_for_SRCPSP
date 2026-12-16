@@ -17,19 +17,16 @@ from srl.cpaior.cohort import _publish_json
 from srl.cpaior.fixed_order_cp import METHOD as FIXED, FixedOrderResult, FixedOrderSolve, build_fixed_order_baseline
 from srl.cpaior.history import EmpiricalHistory
 from srl.cpaior.joint_srl_ppo import JointSRLPPO
-from srl.cpaior.manifest import DEFAULT_MANIFEST, load_manifest
+from srl.cpaior.manifest import manifest_settings, DEFAULT_MANIFEST, load_manifest
 from srl.cpaior.protocol import (LearnerRecord, ObservationPrefix, PlanSnapshot, PublicProject,
                                   ReleaseRecord, RevealedObservation, fingerprint, integer)
+from srl.cpaior.scheduler_io import read_json
 from srl.cpaior.scoring import score_realized
 from srl.cpaior.streams import PhysicalStream
 
 ADAPTIVE = {"assignment_srl": "assignment_only", "buffer_ppo": "buffer_only", "joint_srl_ppo": "joint"}
 FROZEN = "frozen_coaml"
 METHODS = (FROZEN, *ADAPTIVE, CP_DET, CP_LEX, FIXED)
-
-
-def read_json(path):
-    return json.loads(Path(path).read_bytes())
 
 
 def inventory(manifest, replicates=(0,), learner_seeds=(0,)):
@@ -134,7 +131,7 @@ def run_series(project, source, manifest, *, case_id, series_id, learner_seed, e
     journal = Journal(output, project)
     root = journal.path
     identity = {"schema_version": 1, "case_id": case_id, "series_id": series_id, "seed": learner_seed,
-                "project_hash": project.project_hash, "manifest": asdict(manifest), "episodes": episodes,
+                "project_hash": project.project_hash, "manifest": manifest_settings(manifest), "episodes": episodes,
                 "device": device, "checkpoint_hash": file_hash(PROJECT_ROOT / Path(checkpoint))}
     if hasattr(source, "payload_hash"):
         identity["physical_payload_hash"] = source.payload_hash

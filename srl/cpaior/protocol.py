@@ -2,16 +2,11 @@
 
 from dataclasses import asdict, dataclass, field, fields
 from graphlib import TopologicalSorter
-import hashlib
-import json
 import math
 from numbers import Integral
 from typing import ClassVar
 
-
-def fingerprint(value) -> str:
-    payload = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+from srl.cpaior.scheduler_io import fingerprint
 
 
 def integer(value, name: str, minimum: int = 0) -> int:

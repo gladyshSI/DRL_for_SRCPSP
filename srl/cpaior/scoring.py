@@ -13,6 +13,17 @@ EMPIRICAL_PURPOSES = ("empirical_reward", "empirical_check", "cp_optimization")
 SCORER_VERSION = "cpaior-right-shift-v1"
 AGGREGATE_SCORER_VERSION = "cpaior-checkpoint-right-shift-v1"
 INT64_MAX = np.iinfo(np.int64).max
+LEGACY_OBJECTIVE = "planned_makespan_plus_delay"
+EXPECTED_MAKESPAN = "expected_makespan"
+TRAINING_OBJECTIVES = (LEGACY_OBJECTIVE, EXPECTED_MAKESPAN)
+
+
+def reward_version(objective):
+    if objective not in TRAINING_OBJECTIVES:
+        raise ValueError(f"Unknown training objective {objective!r}")
+    if objective == EXPECTED_MAKESPAN:
+        return "cpaior-dense-expected-makespan-v1"
+    return "cpaior-dense-mc-v1"
 
 
 def _validated_rows(rows, n_jobs):
@@ -176,6 +187,20 @@ def score_checkpoint_plan(project, plan, bank, *, chunk_size=4096):
     """Compute delay and makespan means in one CPU pass with bounded working memory."""
     if bank.ref.purpose != "held_out" or bank.ref.project_hash != project.project_hash:
         raise ValueError("Scoring requires a held-out bank for this project")
+    return _plan_metrics(project, plan, bank, chunk_size=chunk_size)
+
+
+def score_training_plan(project, plan, bank, objective=LEGACY_OBJECTIVE):
+    """Evaluate the selected objective using an empirical bank exclusively."""
+    reward_version(objective)
+    if bank.ref.purpose not in EMPIRICAL_PURPOSES or bank.ref.project_hash != project.project_hash:
+        raise ValueError("Training scoring requires an empirical bank for this project")
+    metrics = _plan_metrics(project, plan, bank, chunk_size=4096)
+    key = "expected_makespan" if objective == EXPECTED_MAKESPAN else "objective"
+    return {**metrics, "cost": metrics[key], "training_objective": objective}
+
+
+def _plan_metrics(project, plan, bank, *, chunk_size):
     plan.validate(project)
     topology = _compile(project, plan.nominal_durations, dict(enumerate(plan.starts)),
                         plan.worker_orders, plan.planned_length)
@@ -220,7 +245,9 @@ def score_realized(project, plan, observation, *, job_delay_sink=None):
 class DenseEpisodeReward:
     """Incremental partial scores for one episode, prefix and fixed empirical bank."""
 
-    def __init__(self, project, history, bank: ExplicitBank):
+    def __init__(self, project, history, bank: ExplicitBank, objective=LEGACY_OBJECTIVE):
+        reward_version(objective)
+        self.objective = objective
         if (bank.ref.purpose != "empirical_reward" or history.prefix.project_hash != project.project_hash
                 or bank.ref.project_hash != project.project_hash or bank.ref.source_id != history.prefix.prefix_id):
             raise ValueError("Episode reward requires a bank tied to the current empirical prefix")
@@ -252,6 +279,11 @@ class DenseEpisodeReward:
             self._delay_sums[job] = (self._actual[:, job] - topology.starts[job]) @ self._weights
         total_delay = float(sum(self._delay_sums[job] for job in topology.order))
         cost = topology.planned_length + total_delay / (self.bank_ref.scenario_count * self.project.n_jobs)
+        if self.objective == EXPECTED_MAKESPAN:
+            scheduled = list(topology.order)
+            finishes = self._actual[:, scheduled] + self._rows[:, scheduled]
+            makespans = finishes.max(axis=1, initial=0)
+            cost = float(makespans @ self._weights / self.bank_ref.scenario_count)
         reward = -(cost - self.cost) / 100
         self._topology = topology
         self.cost = cost

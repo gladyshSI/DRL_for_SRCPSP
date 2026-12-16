@@ -8,9 +8,13 @@ case "$mode" in
     *) echo "Use --dry-run or --submit" >&2; exit 2 ;;
 esac
 case "$stage" in
-    diagnostic-g|one-plan|timing-cpu|series-cpu|offline|checkpoint-cpu|checkpoint-cp)
+    diagnostic-g|one-plan|timing-cpu|series-cpu|offline|checkpoint-cpu|checkpoint-cp|objective-cpu)
         partition=24CPUNodes
         resources=()
+        ;;
+    objective-cuda)
+        partition=RTX8000Nodes
+        resources=(--gres=gpu:1)
         ;;
     timing-cuda|series-cuda|checkpoint-cuda)
         partition=RTX6000Node

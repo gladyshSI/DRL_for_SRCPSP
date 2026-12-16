@@ -1,6 +1,6 @@
 """Expand a cohort and derive stable identifiers without generating projects."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import json
 import math
 from pathlib import Path
@@ -8,9 +8,18 @@ from typing import ClassVar
 
 from rl.duration_samplers import derive_seed
 from srl.cpaior.protocol import integer
+from srl.cpaior.scoring import LEGACY_OBJECTIVE, TRAINING_OBJECTIVES
 
 DEFAULT_MANIFEST = Path(__file__).resolve().parents[1] / "configs" / "cpaior" / "main.json"
 LAW_IDS = ("uniform", "two_point", "lognormal", "gamma")
+
+
+def manifest_settings(manifest):
+    """Preserve archived identities when the objective has its legacy default."""
+    settings = asdict(manifest)
+    if manifest.training_objective == LEGACY_OBJECTIVE:
+        settings.pop("training_objective")
+    return settings
 
 
 def training_checkpoints(max_history: int) -> tuple[int, ...]:
@@ -167,6 +176,11 @@ class CohortManifest:
     cp: CPSettings = CPSettings()
     assignment_srl: AssignmentSettings = AssignmentSettings()
     buffer_ppo: BufferPPOSettings = BufferPPOSettings()
+    training_objective: str = LEGACY_OBJECTIVE
+
+    def __post_init__(self):
+        if self.training_objective not in TRAINING_OBJECTIVES:
+            raise ValueError("Unsupported training objective")
 
     @classmethod
     def from_dict(cls, data):
@@ -194,6 +208,7 @@ class CohortManifest:
             CPSettings(**data.get("cp", {})),
             AssignmentSettings(**data.get("assignment_srl", {})),
             BufferPPOSettings(**data.get("buffer_ppo", {})),
+            data.get("training_objective", LEGACY_OBJECTIVE),
         )
 
     @property

@@ -1,6 +1,5 @@
 """Frozen comparison specification, data binding and atomic artifacts."""
 
-from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import json
@@ -8,6 +7,8 @@ import math
 import os
 from pathlib import Path
 import re
+
+from srl.cpaior.scheduler_io import exclusive_lock
 
 from rl.graph_dataset import PROJECT_ROOT
 from rl.baselines import scenario_fingerprint
@@ -165,30 +166,3 @@ def finite(value):
     if isinstance(value, float) and not math.isfinite(value):
         return None
     return value
-
-
-@contextmanager
-def exclusive_lock(path, *, blocking=False):
-    """OS-released lock, including after hard kills; no stale-lock deletion."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as handle:
-        handle.seek(0, 2)
-        if not handle.tell():
-            handle.write(b"0")
-            handle.flush()
-        handle.seek(0)
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(handle, fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)
-        try:
-            yield
-        finally:
-            handle.seek(0)
-            if os.name == "nt":
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(handle, fcntl.LOCK_UN)

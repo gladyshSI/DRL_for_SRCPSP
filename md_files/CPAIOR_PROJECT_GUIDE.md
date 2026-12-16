@@ -1,5 +1,7 @@
 # Adapting COAML as a factory repeats the same project
 
+The expected-makespan preliminary comparison is specified in [CPAIOR_OBJECTIVE_COMPARISON.md](CPAIOR_OBJECTIVE_COMPARISON.md). It uses expected makespan for both dense training rewards and empirical best-episode selection, with eight new 100-episode sessions paired against archived legacy controls at histories 4 and 1,024 under uniform and gamma laws. The legacy planned-makespan-plus-delay protocol below documents those controls.
+
 For the revised independent checkpoint benchmark, use the [checkpoint benchmark runbook](CPAIOR_CHECKPOINT_BENCHMARK.md). The guide below describes the chronological deployment study.
 
 **Research and implementation guide for an eight-page CPAIOR paper in English.** Read Part I for the scientific protocol. In Part II, give Codex the prompt for one numbered step at a time. Use the repository's existing implementations, checkpoints, file formats and test entry points. This guide defines an experiment; numerical outcomes belong in the paper only after the corresponding runs.

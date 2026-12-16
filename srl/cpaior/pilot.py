@@ -23,7 +23,7 @@ from srl.cpaior.fixed_order_fixture import fixture_inputs
 from srl.cpaior.history import EmpiricalHistory
 from srl.cpaior.joint_srl_ppo import JointSRLPPO
 from srl.cpaior.laws import PmfCache, allocate_classes, build_case_pmfs
-from srl.cpaior.manifest import DEFAULT_MANIFEST, load_manifest
+from srl.cpaior.manifest import manifest_settings, DEFAULT_MANIFEST, load_manifest
 from srl.cpaior.protocol import ObservationPrefix, PlanSnapshot, ScenarioBankRef, fingerprint, integer
 from srl.cpaior.runner import ADAPTIVE, inventory, read_json
 from srl.cpaior.scoring import ExplicitBank, score_empirical, score_held_out
@@ -309,7 +309,7 @@ def build_lock(manifest, paths, *, episodes, margin=1.0, replicates=(0,), seeds=
     }
     forecast["offline_seconds_at_upper_plan_count"] = (
         forecast["offline_seconds_per_unique_plan"] * forecast["offline_upper_plan_count"])
-    return {"schema_version": 1, "manifest_hash": fingerprint(asdict(manifest)),
+    return {"schema_version": 1, "manifest_hash": fingerprint(manifest_settings(manifest)),
             "pretrained_sha256": file_hash(DEFAULT_CHECKPOINT),
             "episodes": episodes, "practical_margin": margin, "td_horizon": 5,
             "primary_contrast": {"method": "buffer_ppo", "comparator": "frozen_coaml",

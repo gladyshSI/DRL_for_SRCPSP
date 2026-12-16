@@ -25,7 +25,7 @@ from rl.stochastic_instances import ObservableInstance
 from srl.cpaior.baselines import BaselineResult, _inputs, greedy_snapshot, snapshot_schedule
 from srl.cpaior.cohort import _publish_json
 from srl.cpaior.protocol import LearnerRecord, integer, require_text
-from srl.cpaior.scoring import DenseEpisodeReward, score_empirical
+from srl.cpaior.scoring import DenseEpisodeReward, reward_version, score_training_plan
 from srl.large_scale_coaml.replay import EpisodeRecord, make_batch
 
 METHOD = "assignment_srl"
@@ -60,7 +60,7 @@ def write_episode_plot(output, checkpoints, *, session_dirs=False):
             trace = json.loads(path.read_bytes())["episodes"]
             axis.plot([row["episode"] for row in trace], [row["monitored_cost"] for row in trace],
                       color=color, marker="." if len(trace) == 1 else None, label=str(h))
-    axis.set(xlabel="Episode within session", ylabel="Monitored J (time units)")
+    axis.set(xlabel="Episode within session", ylabel="Empirical selection cost (time units)")
     axis.legend(title="History")
     payload = BytesIO()
     FigureCanvasAgg(figure).print_png(payload)
@@ -119,7 +119,7 @@ class AssignmentSRL:
 
     @torch.no_grad()
     def _collect(self, project, history, observed, bank):
-        reward = DenseEpisodeReward(project, history, bank)
+        reward = DenseEpisodeReward(project, history, bank, self.manifest.training_objective)
         env = SchedulingEnv()
         graph = env.reset(observed.problem)
         states, actions, buffers, jobs, rewards, costs = [], [], [], [], [], [0.0]
@@ -150,7 +150,7 @@ class AssignmentSRL:
         episode = EpisodeRecord(self.completed_episodes + 1, observed.instance_id, project.n_jobs,
                                 self.actor_learner.update_count, states, actions, buffers, rewards, jobs, costs,
                                 {"prefix_id": observed.instance_id, "bank_id": bank.ref.bank_id,
-                                 "pmf_hash": bank.ref.pmf_hash, "reward_version": REWARD_VERSION})
+                                 "pmf_hash": bank.ref.pmf_hash, "reward_version": reward_version(self.manifest.training_objective)})
         return episode.validate(), plan
 
     def _remember(self, episode):
@@ -223,7 +223,7 @@ class AssignmentSRL:
                     action = solve_progress_matching(*graph.edges_eval_index, self.actor.edge_scores(graph))
                     buffers = self.buffer_policy.predict(graph)
             plan = snapshot_schedule(project, history.nominal_durations, env.schedule, bits)
-            costs.append(score_empirical(project, plan, bank).cost)
+            costs.append(score_training_plan(project, plan, bank, self.manifest.training_objective)["cost"])
         return {"status": "compared", "candidate_completions": 2, "bank_id": bank.ref.bank_id,
                 "q": values, "critic_weights": weights.tolist(), "empirical_costs": costs,
                 "ranking_agreement": bool(np.sign(values[0] - values[1]) == np.sign(costs[1] - costs[0]))}
@@ -263,7 +263,8 @@ class AssignmentSRL:
                 ranking = self._ranking(project, history, observed, episode, bank)
             monitoring_start = perf_counter()
             timings["assignment_learning"] += monitoring_start - learning_start
-            monitored = score_empirical(project, plan, monitor)
+            monitored = score_training_plan(project, plan, monitor, self.manifest.training_objective)
+            training_metrics = score_training_plan(project, plan, bank, self.manifest.training_objective)
             timings["monitoring"] += perf_counter() - monitoring_start
             cost = episode.prefix_costs[-1]
             trace.append({"case_id": self.case_id, "method": METHOD, "seed": self.seed,
@@ -272,9 +273,11 @@ class AssignmentSRL:
                           "policy_version": f"{METHOD}:{self.series_id}:{episode.policy_version}",
                           **episode.provenance,
                           "empirical_cost": cost, "planned_length": plan.planned_length,
-                          "mean_start_delay": cost - plan.planned_length, "scaled_return": math.fsum(episode.rewards),
+                          "mean_start_delay": training_metrics["expected_start_deviation"],
+                          "expected_makespan": training_metrics["expected_makespan"],
+                          "training_objective": self.manifest.training_objective, "scaled_return": math.fsum(episode.rewards),
                           "step_rewards": episode.rewards, "prefix_costs": episode.prefix_costs,
-                          "construction_steps": len(episode.states), "monitored_cost": monitored.cost,
+                          "construction_steps": len(episode.states), "monitored_cost": monitored["cost"],
                           "monitoring_bank_id": monitor.ref.bank_id, "critic": critic, "actor": actor,
                           "critic_updates": self.critic_learner.update_count,
                           "actor_updates": self.actor_learner.update_count, "seconds": perf_counter() - tick})

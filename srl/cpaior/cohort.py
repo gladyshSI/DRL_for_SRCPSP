@@ -6,9 +6,7 @@ from dataclasses import asdict, dataclass
 from graphlib import TopologicalSorter
 import hashlib
 import json
-import os
 from pathlib import Path
-import tempfile
 
 import numpy as np
 
@@ -16,6 +14,7 @@ from lib.graph import PrecedenceGraph
 from rl import graph_dataset
 from srl.cpaior.manifest import DEFAULT_MANIFEST, CohortManifest, GraphSpec, load_manifest
 from srl.cpaior.protocol import PublicProject, fingerprint
+from srl.cpaior.scheduler_io import _publish_bytes, _publish_json
 
 DEFAULT_OUTPUT = Path("data/structured_rl/cpaior/cohort")
 TARGET_MEAN_VALUES = (6, 8, 10)
@@ -105,26 +104,6 @@ def _exclusions(manifest, historical_manifest, development_cohorts):
         sources.append(source)
     return hashes, sources
 
-
-def _publish_json(path: Path, data):
-    payload = (json.dumps(data, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
-    _publish_bytes(path, payload)
-
-
-def _publish_bytes(path: Path, payload: bytes):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".cohort-", delete=False) as handle:
-        temporary = Path(handle.name)
-        try:
-            handle.write(payload)
-            handle.close()
-            os.link(temporary, path)
-        except FileExistsError:
-            if path.read_bytes() != payload:
-                raise FileExistsError(f"Existing cohort record differs: {path}") from None
-        finally:
-            handle.close()
-            temporary.unlink()
 
 
 def publish_cohort(manifest: CohortManifest, output: str | Path, *,

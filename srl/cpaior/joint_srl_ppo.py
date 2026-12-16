@@ -13,13 +13,13 @@ from rl.stochastic_instances import ObservableInstance
 from rl.training_checkpoint import _atomic_new, _digest, _load_weights, _optimizer, _tree
 from srl.cplex_scratch_comparison.common import file_hash
 from srl.cpaior.assignment_srl import (
-    AssignmentSRL, REWARD_VERSION, TD_HORIZON, episode_reward_bank, monitoring_bank, write_episode_plot,
+    AssignmentSRL, TD_HORIZON, episode_reward_bank, monitoring_bank, write_episode_plot,
 )
 from srl.cpaior.baselines import BaselineResult, greedy_snapshot
 from srl.cpaior.buffer_ppo import BufferPPO, episode_advantages
 from srl.cpaior.cohort import _publish_json
 from srl.cpaior.protocol import LearnerRecord, ObservationPrefix, integer
-from srl.cpaior.scoring import score_empirical
+from srl.cpaior.scoring import LEGACY_OBJECTIVE, reward_version, score_training_plan
 from srl.large_scale_coaml.replay import EpisodeRecord
 
 METHOD = "joint_srl_ppo"
@@ -48,9 +48,11 @@ class JointSRLPPO:
             "assignment": asdict(manifest.assignment_srl), "buffer": asdict(manifest.buffer_ppo),
             "checkpoints": manifest.checkpoints, "max_history": manifest.max_history,
             "reward_scenarios": manifest.reward_scenarios,
-            "manifest_seed": manifest.seed, "split": manifest.split, "reward_version": REWARD_VERSION,
+            "manifest_seed": manifest.seed, "split": manifest.split, "reward_version": reward_version(self.manifest.training_objective),
             "device_type": self.assignment.device.type, "torch": str(torch.__version__), "numpy": np.__version__,
         }
+        if manifest.training_objective != LEGACY_OBJECTIVE:
+            self._identity["training_objective"] = manifest.training_objective
         self._prefix = None
         self._ready = True
 
@@ -100,7 +102,7 @@ class JointSRLPPO:
                                 assignment.actor_learner.update_count, states, actions, controls,
                                 [step.reward for step in steps], jobs, costs,
                                 {"prefix_id": observed.instance_id, "bank_id": bank.ref.bank_id,
-                                 "pmf_hash": bank.ref.pmf_hash, "reward_version": REWARD_VERSION,
+                                 "pmf_hash": bank.ref.pmf_hash, "reward_version": reward_version(self.manifest.training_objective),
                                  "buffer_behavior_version": buffer_version}).validate()
         return episode, steps, plan, cost, total
 
@@ -130,15 +132,18 @@ class JointSRLPPO:
             elapsed = perf_counter() - tick
             collection_seconds += elapsed
             tick = perf_counter()
-            monitored = score_empirical(project, plan, monitor)
+            monitored = score_training_plan(project, plan, monitor, self.manifest.training_objective)
+            training_metrics = score_training_plan(project, plan, bank, self.manifest.training_objective)
             monitoring_seconds += perf_counter() - tick
             row = {"case_id": self.case_id, "method": METHOD, "series_id": self.series_id, "seed": self.seed,
                    "history": prefix.h, "episode": episode_offset + index, "completed_episodes": start_episodes + index,
                    "assignment_behavior_version": assignment_version, "buffer_behavior_version": buffer_version,
                    **episode.provenance, "plan_hash": plan.plan_hash, "empirical_cost": cost,
-                   "planned_length": plan.planned_length, "mean_start_delay": cost - plan.planned_length,
+                   "planned_length": plan.planned_length, "mean_start_delay": training_metrics["expected_start_deviation"],
+                   "expected_makespan": training_metrics["expected_makespan"],
+                   "training_objective": self.manifest.training_objective,
                    "scaled_return": total, "step_rewards": episode.rewards, "construction_steps": len(steps),
-                   "monitoring_bank_id": monitor.ref.bank_id, "monitored_cost": monitored.cost,
+                   "monitoring_bank_id": monitor.ref.bank_id, "monitored_cost": monitored["cost"],
                    "collection_seconds": elapsed}
             if include_actions:
                 row["actions"] = [{"matching": step.matching.tolist(), "buffers": step.buffers.tolist(),

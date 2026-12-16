@@ -10,8 +10,9 @@ import shlex
 from srl.cplex_scratch_comparison.common import file_hash
 from rl.actor import PROJECT_ROOT
 from srl.cpaior.cohort import _publish_json
+from srl.cpaior.checkpoint_slurm import ACTIVE
 from srl.cpaior.history import EmpiricalHistory
-from srl.cpaior.manifest import DEFAULT_MANIFEST, load_manifest
+from srl.cpaior.manifest import manifest_settings, DEFAULT_MANIFEST, load_manifest
 from srl.cpaior.pilot import verify_lock
 from srl.cpaior.protocol import ObservationPrefix, PublicProject, ReleaseRecord, RevealedObservation, ScoreRecord
 from srl.cpaior.protocol import fingerprint
@@ -19,8 +20,7 @@ from srl.cpaior.runner import ADAPTIVE, CP_DET, CP_LEX, FROZEN, METHODS, Journal
 from srl.cpaior.fixed_order_cp import METHOD as FIXED
 from srl.cpaior.scoring import score_realized
 
-ACTIVE = {"PENDING", "RUNNING", "CONFIGURING", "COMPLETING", "RESIZING", "SUSPENDED",
-          "REQUEUED", "REQUEUE_FED", "REQUEUE_HOLD", "SIGNALING", "STAGE_OUT"}
+
 
 
 def series_path(root, task):
@@ -112,7 +112,7 @@ def audit_journal(project, manifest, task, root, episodes):
     expected = {"case_id": task["case_id"], "series_id": task["series_id"], "seed": task["learner_seed"],
                 "project_hash": project.project_hash, "episodes": episodes}
     if any(identity[key] != value for key, value in expected.items()) or (
-            fingerprint(identity["manifest"]) != fingerprint(asdict(manifest))):
+            fingerprint(identity["manifest"]) != fingerprint(manifest_settings(manifest))):
         raise ValueError("Run identity disagrees with the locked matrix")
     horizon = manifest.max_history
     expected_complete = {"observations": horizon, "deployments": horizon - 1, "prospective_history": horizon,
