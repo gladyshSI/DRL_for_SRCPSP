@@ -2,13 +2,18 @@ import multiprocessing
 import os
 import random
 import time
+from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import torch
 from tqdm import tqdm
 
+from dataset_generators.occidata_to_schedule import make_schedule_from_str, read_graph_from_txt, read_jobs
 from lib.distribution import DiscreteDistribution
 from lib.problem import Problem
+from lib.schedule import Schedule
+from rl.rewards import make_scenarios
 import multiprocessing as mp
 
 # def e1(x: list):
@@ -67,4 +72,38 @@ import multiprocessing as mp
 # lx: [0, 0.25, 0.25, 0.475], r1x: [0, 0, 0.475, 0.475], r2x: [0.25, 0.25, 0.25, 0.25]
 # SUCCESS: 0.734375 0.724375 0.73046875
 
-print([a for a in zip([1, 2, 3], [4, 5])])
+# print([a for a in zip([1, 2, 3], [4, 5])])
+
+
+if __name__ == "__main__":
+    data_dir = Path(__file__).resolve().parent / "data" / "occidata"
+    row = pd.read_csv(data_dir / "outputs_200_400-80" / "output_j400-tl3600-jid2157.csv", sep=";").iloc[0]
+
+    # graph_path = data_dir / "graphs" / Path(*Path(row["graph_f"]).parts[-2:])
+    graph_path = data_dir / "graphs" / "FasterGeneratedGraphs" /"400_notDummyVertices-80" / Path(*Path(row["graph_f"]).parts[-1:])
+    jobs_path = data_dir / "tasks" / "uniform" / Path(*Path(row["jobs_f"]).parts[-2:])
+    graph = read_graph_from_txt(graph_path)
+    jobs = read_jobs(jobs_path)
+    problem = Problem(n_workers=int(row["workers_num"]), n_jobs=len(jobs), graph=graph, jobs=jobs)
+    schedule = Schedule(problem)
+    make_schedule_from_str(schedule, row["schedule"])
+    print("n_jobs = ", problem.n_jobs, " schedule was created by ", row["name"])
+    n_jobs = problem.n_jobs
+    dsts = schedule.calculate_exact_overlap_distributions()
+    print("old method = ", np.mean([dsts[i].e() for i in range(n_jobs)]))
+    p = schedule.calculate_expected_start_delay_bounds()[problem.n_jobs-1]
+    print("new bounds = ", p, "difference = ", p[1] - p[0])
+    dsts = schedule.estimate_discr_overlap_distributions_by_monte_carlo(num_points=10**2)
+    mce_10_2 = np.mean([dsts[i].e() for i in range(n_jobs)])
+    dsts = schedule.estimate_discr_overlap_distributions_by_monte_carlo(num_points=10 ** 3)
+    mce_10_3 = np.mean([dsts[i].e() for i in range(n_jobs)])
+    dsts = schedule.estimate_discr_overlap_distributions_by_monte_carlo(num_points=10 ** 4)
+    mce_10_4 = np.mean([dsts[i].e() for i in range(n_jobs)])
+    dsts = schedule.estimate_discr_overlap_distributions_by_monte_carlo(num_points=10**6)
+    mce_10_6 = np.mean([dsts[i].e() for i in range(n_jobs)])
+    print("mce_10_2 = ", mce_10_2)
+    print("mce_10_3 = ", mce_10_3)
+    print("mce_10_4 = ", mce_10_4)
+    print("mce_10_6 = ", mce_10_6)
+
+

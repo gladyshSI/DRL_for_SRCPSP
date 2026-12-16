@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "name": "uniform_bernoulli_60_v1",
+  "seed": 20261117,
+  "instances_per_size": 30,
+  "nominal_values": [6, 8, 10],
+  "laws": [
+    {"name": "uniform", "a_min": 1, "a_max": 4},
+    {"name": "bernoulli", "q_min": 0.1, "q_max": 0.5, "disruption_multiplier": 1.5, "rounding": "ceil"}
+  ],
+  "calibration_samples": 64,
+  "optimization_random_scenarios": 29,
+  "evaluation_scenarios": 4096,
+  "search_seconds": 7200,
+  "solver_workers": 2,
+  "partition": "24CPUNodes",
+  "memory": "24G"
+}

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "name": "scratch_D_seed0_v1",
+  "source_config": "srl/configs/large_scale_coaml/main.json",
+  "source_config_sha256": "8e721a304a2e1ac06a90cf912ddeddc89b367fc092c5012b796e81a4b0d76c1c",
+  "source_selection_sha256": "83f60a7be56aaf632d34664d1dbc015800f4df360283658bde26bd410fedfdf0",
+  "arm": "D",
+  "seed": 0,
+  "actor_init": "scratch",
+  "buffer_init": "pretrained",
+  "partition": "RTX6000Node"
+}

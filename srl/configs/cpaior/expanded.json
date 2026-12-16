@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "split": "test",
+  "seed": 0,
+  "graphs_by_size": {"120": 5, "200": 5, "400": 5},
+  "graph_settings_by_size": {
+    "120": {"n_workers": 8, "start_n_node_range": [3, 5], "end_n_node_range": [3, 5]},
+    "200": {"n_workers": 12, "start_n_node_range": [3, 5], "end_n_node_range": [3, 5]},
+    "400": {"n_workers": 15, "start_n_node_range": [3, 5], "end_n_node_range": [3, 5]}
+  },
+  "laws": ["uniform", "two_point", "lognormal", "gamma"],
+  "max_history": 1023,
+  "checkpoint_rule": "pow2_minus_one",
+  "reward_scenarios": 1000,
+  "held_out_scenarios": 1000000,
+  "cp": {"refresh_interval": 32, "optimization_scenarios": 29, "workers": 2, "seed": 0, "time_limit_seconds": 7200},
+  "assignment_srl": {"episode_cap": 500, "batch_size": 16, "critic_updates_per_episode": 4,
+                     "warmup_episodes": 20, "warmup_critic_updates": 64},
+  "buffer_ppo": {"episode_cap": 500, "epochs": 4, "minibatch_size": 32,
+                 "learning_rate": 0.00001, "clip_range": 0.2, "value_coefficient": 0.5,
+                 "entropy_coefficient": 0.001, "max_grad_norm": 1.0, "gae_lambda": 0.95}
+}

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "name": "normal_exponential_study",
+  "job_counts": [32, 62, 122, 202, 402],
+  "seeds": [0, 1, 2],
+  "buffer_modes": ["pretrained", "zero"],
+  "episodes": 2000,
+  "train_instances_per_size": null,
+  "validation_instances_per_size": null,
+  "evaluation_instances_per_size": null,
+  "checkpoint_every": 25,
+  "device": "cuda:0",
+  "torch_threads": 4,
+  "interop_threads": 1,
+  "training": {},
+  "validation_scenarios": 512,
+  "test_scenarios": 4096,
+  "bootstrap_samples": 2000
+}

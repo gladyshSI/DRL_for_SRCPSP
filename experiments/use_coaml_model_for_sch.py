@@ -59,7 +59,7 @@ def get_j_id_node_id_relationship(part_sch: Schedule):
     return j_id_to_gnn_node_id, gnn_node_id_to_j_id
 
 
-def partial_sch_to_cropped_data_with_com_node(part_sch: Schedule) -> Data:
+def partial_sch_to_cropped_data_with_com_node(part_sch: Schedule, *, ticks_per_unit: int = 1) -> Data:
     """
     Build the cropped graph used by the trained COAML model.
 
@@ -154,13 +154,13 @@ def partial_sch_to_cropped_data_with_com_node(part_sch: Schedule) -> Data:
             last_performed,
             candidate,
             0,  # communication-node flag
-            min_dur,
-            max_dur,
-            e_dur,
-            min_ct,
-            max_ct,
-            e_ct,
-            d_ct,
+            min_dur / ticks_per_unit,
+            max_dur / ticks_per_unit,
+            e_dur / ticks_per_unit,
+            min_ct / ticks_per_unit,
+            max_ct / ticks_per_unit,
+            e_ct / ticks_per_unit,
+            d_ct / ticks_per_unit,
             rel_l_longest_path,
             rel_r_longest_path,
         ])

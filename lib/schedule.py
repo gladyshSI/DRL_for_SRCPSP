@@ -2,6 +2,7 @@ import copy
 import json
 import math
 from collections import defaultdict, deque
+from graphlib import TopologicalSorter
 from itertools import repeat, starmap
 
 from lib.graph import PrecedenceGraph
@@ -252,6 +253,151 @@ class Schedule:
 
         return overlap_distributions
 
+    def calculate_expected_start_delay_bounds(self) -> dict[int, tuple[float, float]]:
+        """Return job IDs mapped to (lower, upper) mean delay bounds in time units.
+
+        Assumes independent discrete job durations, integer time, and fixed
+        planned starts and worker order. Each job waits for all predecessors.
+        """
+        predecessors = {
+            job_id: tuple(sorted(self._reverse_edges.get(job_id, {}).keys() & self._scheduled))
+            for job_id in sorted(self._scheduled)
+        }
+        return self._calculate_start_delay_cdf_bounds(predecessors)
+
+    def _calculate_start_delay_cdf_bounds(self, predecessors):
+        bounds = {}
+        finish_cdfs = {}
+        random_sources = {}
+
+        for job_id in TopologicalSorter(predecessors).static_order():
+            planned_start = self._j_schedule[job_id][1]
+            sources = set()
+            shared_source = False
+            start_points = {planned_start}
+            for pred_id in predecessors[job_id]:
+                pred_sources = random_sources[pred_id]
+                shared_source |= not sources.isdisjoint(pred_sources)
+                sources.update(pred_sources)
+                finish_points, _ = finish_cdfs[pred_id]
+                start_points.update(finish_points[finish_points > planned_start])
+
+            start_times = np.array(sorted(start_points))
+            start_lower = np.ones(start_times.size)
+            start_upper = np.ones(start_times.size)
+            for pred_id in predecessors[job_id]:
+                finish_times, finish_cdf = finish_cdfs[pred_id]
+                # Column zero represents times before the first finish event.
+                indices = np.searchsorted(finish_times, start_times, side='right')
+                start_lower *= finish_cdf[0, indices]
+                if shared_source:
+                    np.minimum(start_upper, finish_cdf[1, indices], out=start_upper)
+                else:
+                    start_upper *= finish_cdf[1, indices]
+
+            widths = np.diff(start_times)
+            bounds[job_id] = (
+                float((1.0 - start_upper[:-1]) @ widths),
+                float((1.0 - start_lower[:-1]) @ widths),
+            )
+
+            duration = self._problem.jobs[job_id].get_distribution()
+            positive = duration.probs > 0.0
+            duration_values = duration.values[positive]
+            duration_probs = duration.probs[positive]
+            if duration_values.size > 1:
+                sources.add(job_id)
+            random_sources[job_id] = sources
+
+            # Each start CDF jump contributes a shifted jump for every duration.
+            lower_jumps = np.diff(start_lower, prepend=0.0)
+            upper_jumps = np.diff(start_upper, prepend=0.0)
+            jumps = [
+                (int(time), lower, upper)
+                for time, lower, upper in zip(start_times, lower_jumps, upper_jumps)
+                if lower != 0.0 or upper != 0.0
+            ]
+            finish_jumps = defaultdict(lambda: [0.0, 0.0])
+            for value, probability in zip(duration_values.tolist(), duration_probs):
+                for time, lower, upper in jumps:
+                    mass = finish_jumps[time + value]
+                    mass[0] += probability * lower
+                    mass[1] += probability * upper
+
+            finish_times = sorted(finish_jumps)
+            finish_cdf = np.cumsum([finish_jumps[time] for time in finish_times], axis=0).T
+            # The final point includes the whole support. Pin it to remove roundoff.
+            np.clip(finish_cdf, 0.0, 1.0, out=finish_cdf)
+            np.maximum(finish_cdf[1], finish_cdf[0], out=finish_cdf[1])
+            finish_cdf[:, -1] = 1.0
+            finish_cdfs[job_id] = (np.array(finish_times), np.pad(finish_cdf, ((0, 0), (1, 0))))
+
+        return bounds
+
+    def _execution_predecessors(self) -> dict[int, dict[int, int]]:
+        predecessors = {
+            job_id: dict.fromkeys(sorted(self._problem.graph.get_predecessors(job_id)), 0)
+            for job_id in sorted(self._scheduled)
+        }
+        for sequence in self._w_exec_seq:
+            for before, after in zip(sequence, sequence[1:]):
+                predecessors[after][before] = 0
+        return predecessors
+
+    def _simplify_execution_graph(self, predecessors):
+        expected_finishes = {
+            job_id: self._j_schedule[job_id][1] + self._problem.jobs[job_id].get_distribution().e()
+            for job_id in predecessors
+        }
+        simplified = {}
+        for job_id, parents in predecessors.items():
+            simplified[job_id] = {}
+            if parents:
+                parent = max(parents, key=lambda p: (expected_finishes[p], -p))
+                simplified[job_id][parent] = 0
+        return simplified
+
+    def _validate_duration_scenarios(self, scenarios: npt.ArrayLike) -> npt.NDArray[np.int64]:
+        durations = np.asarray(scenarios)
+        if durations.ndim != 2 or durations.shape[0] == 0 or durations.shape[1] != self._problem.n_jobs:
+            raise ValueError("Expected a nonempty duration matrix with one column per job ID")
+        if durations.dtype.kind not in "iu" or np.any(durations < 0):
+            raise ValueError("Scenario durations must be nonnegative integers")
+        if durations.size and int(durations.max()) > np.iinfo(np.int64).max:
+            raise ValueError("Scenario durations exceed the int64 range")
+        if self._scheduled:
+            latest_start = max(int(self._j_schedule[job_id][1]) for job_id in self._scheduled)
+            maxima = durations.max(axis=0)
+            latest_finish = latest_start + sum(int(maxima[job_id]) for job_id in self._scheduled)
+            if latest_finish > np.iinfo(int).max:
+                raise ValueError("Scenario execution could overflow integer times")
+        return durations.astype(np.int64, copy=False)
+
+    def _execution_starts(self, durations, predecessors, order):
+        return self.calculate_new_starting_times_after_right_shift(
+            order, {job_id: job_id for job_id in order}, self._j_schedule, predecessors, durations,
+        )
+
+    def estimate_expected_start_delays_cdf_mc(self, scenarios: npt.ArrayLike) -> dict[int, float]:
+        """Estimate scheduled jobs' mean start delays in time units.
+
+        Each scenario row gives integer durations in job-ID column order.
+        Sample the rows from the independent duration PMFs used for the CDF.
+        """
+        durations = self._validate_duration_scenarios(scenarios)
+        full_graph = self._execution_predecessors()
+        order = list(TopologicalSorter(full_graph).static_order())
+        simple_graph = self._simplify_execution_graph(full_graph)
+        simple_bounds = self._calculate_start_delay_cdf_bounds(simple_graph)
+        full_starts = self._execution_starts(durations, full_graph, order)
+        simple_starts = self._execution_starts(durations, simple_graph, order)
+        # Both delays subtract the same planned start, which cancels in the difference.
+        corrections = (full_starts[:, order] - simple_starts[:, order]).mean(axis=0)
+        return {
+            job_id: simple_bounds[job_id][0] + float(correction)
+            for job_id, correction in zip(order, corrections)
+        }
+
     def calculate_exact_end_time_distributions(self, error_value: float = 1e-6) -> tt.Dict[int, Distribution]:
         overlaps = self.calculate_exact_overlap_distributions(error_value)
         end_t_distributions = dict()
@@ -266,8 +412,9 @@ class Schedule:
                                                        sch_j_to_id: tt.Dict[int, int],
                                                        j_schedule: tt.DefaultDict,
                                                        reverse_edges: tt.Dict[int, tt.Dict[int, int]],
-                                                       new_durations: npt.NDArray) -> npt.NDArray:
-        new_sts = np.empty(new_durations.shape, dtype=int)
+                                                       new_durations: npt.NDArray,
+                                                       *, actual_starts: npt.NDArray | None = None) -> npt.NDArray:
+        new_sts = np.empty(new_durations.shape, dtype=int) if actual_starts is None else actual_starts
         for j_id in order:
             # Do not intersect with self._scheduled since we suppose that job can be scheduled
             # only if all its predecessors are already scheduled
@@ -311,7 +458,7 @@ class Schedule:
         overlaps = np.maximum(0, overlaps - scheduled_start_times)  # Calculate overlaps
         t2 = time.time()
         print(f"overlaps computation: {t2 - t1}")
-
+        print(f"total time: {t2 - t0}")
         overlap_distributions: tt.Dict[int, DiscreteDistribution] = dict()
 
         args = [(overlaps[:, sch_j_to_id[j_id]], j_id) for j_id in self._scheduled]

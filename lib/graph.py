@@ -82,10 +82,11 @@ class PrecedenceGraph:
                        start_n_node_range: tt.Tuple[int, int] = (3, 5),
                        end_n_node_range: tt.Tuple[int, int] = (3, 5),
                        seed: int = 1):
-        random.seed = seed
-        start_num = np.round(np.random.uniform(start_n_node_range[0], start_n_node_range[1])).astype(int)
+        choices = random.Random(seed)
+        counts = np.random.default_rng(seed)
+        start_num = round(counts.uniform(*start_n_node_range))
         end_num = min(number_of_nodes - 2 - start_num,
-                      np.round(np.random.uniform(end_n_node_range[0], end_n_node_range[1])).astype(int))
+                      round(counts.uniform(*end_n_node_range)))
 
         # Step 1: Connect two dummy tasks with start and end tasks
         dummy_st_id = 0
@@ -111,7 +112,7 @@ class PrecedenceGraph:
         # Step 2: Find random predecessor:
         predecessors = list(range(1, start_num + 1))
         for to_id in list(range(start_num + 1, dummy_end_id)):
-            fr_id = random.choice(predecessors)
+            fr_id = choices.choice(predecessors)
             self.add_edge(fr_id, to_id)
             if to_id < dummy_end_id - end_num:
                 predecessors.append(to_id)
@@ -123,7 +124,7 @@ class PrecedenceGraph:
                       if i not in self._edges.keys()]
         for fr_id in no_out_ids:
             to_id_list = list(range(max([start_num + 1, fr_id + 1]), dummy_end_id))
-            to_id = random.choice(to_id_list)
+            to_id = choices.choice(to_id_list)
             self.add_edge(fr_id, to_id)
 
             # Find & delete redundant edges:

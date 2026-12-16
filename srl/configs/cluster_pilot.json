@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "name": "normal_exponential_pilot",
+  "dataset_manifest_path": "data/structured_rl/stochastic_instances_v2/instance_manifest.json",
+  "checkpoint_path": "checkpoints/SimpleLinkValuePredictor_Coaml.pth",
+  "job_counts": [32, 62],
+  "seeds": [0],
+  "buffer_modes": ["pretrained", "zero"],
+  "episodes": 200,
+  "train_instances_per_size": 4,
+  "validation_instances_per_size": 2,
+  "evaluation_instances_per_size": 2,
+  "checkpoint_every": 25,
+  "device": "cuda:0",
+  "torch_threads": 4,
+  "interop_threads": 1,
+  "training": {
+    "batch_size": 16,
+    "train_scenarios": 64,
+    "validation_scenarios": 512,
+    "warmup_episodes": 20,
+    "warmup_critic_updates": 1000,
+    "actor_update_every": 2,
+    "validate_every": 50
+  },
+  "validation_scenarios": 512,
+  "test_scenarios": 4096,
+  "bootstrap_samples": 1000
+}

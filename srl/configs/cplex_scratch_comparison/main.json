@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "name": "cp_scratch_64_lex_J_v1",
+  "source_config": "srl/configs/large_scale_coaml/main.json",
+  "source_config_sha256": "8e721a304a2e1ac06a90cf912ddeddc89b367fc092c5012b796e81a4b0d76c1c",
+  "selection_sha256": "83f60a7be56aaf632d34664d1dbc015800f4df360283658bde26bd410fedfdf0",
+  "scratch_spec": "srl/configs/large_scale_scratch/seed0.json",
+  "reference_sha256": "e3dd44e24306251db5cf28a2439866636603085e49188e904bb8ed091a029c7a",
+  "scenario_slots": 30,
+  "validation_scenarios": 1024,
+  "search_seconds": 7200,
+  "seed": 0,
+  "solver_workers": 2,
+  "partition": "24CPUNodes",
+  "memory": "24G",
+  "execfile": "/apps/CPLEX_Studio2211/cpoptimizer/bin/x86-64_linux/cpoptimizer"
+}

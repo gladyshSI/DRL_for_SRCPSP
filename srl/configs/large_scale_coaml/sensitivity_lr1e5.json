@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "name": "coaml_200_dense_balanced_lr1e5_v1",
+  "seeds": [0, 1, 2],
+  "arms": ["A", "B", "C", "D"],
+  "episodes": 2000,
+  "train_per_size": 100,
+  "validation_per_size": 32,
+  "test_per_size": 32,
+  "replay_warmup_projects": 200,
+  "actor_lr": 0.00001,
+  "device": "cuda:0",
+  "evaluation_device": "cpu"
+}

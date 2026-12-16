@@ -1,0 +1,2 @@
+# Select the CPU or CUDA wheel index explicitly when installing this file.
+torch==2.8.0

@@ -1,0 +1,463 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.94in]{geometry}
+\usepackage{amsmath,booktabs,graphicx,microtype}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\raggedbottom
+
+\providecommand{\AnalysisDir}{.}
+\InputIfFileExists{\AnalysisDir/results.tex}{}{\newif\iffinalresults}
+\newcommand{\pending}[1]{\begin{quote}\small\textbf{Evidence pending.} #1\end{quote}}
+\newcommand{\reportfigure}[4]{%
+  \begin{center}
+    \includegraphics[width=#2\linewidth]{\AnalysisDir/#1.pdf}\par
+    \smallskip\small\textbf{#3} #4
+  \end{center}}
+
+\title{When to adapt a pretrained scheduler for repeated projects}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A factory that repeats a project can use each execution to improve its
+next schedule. The observed data can refresh a pretrained policy's
+inputs and can also train its weights. These two interventions have
+different costs and may pay off at different histories. We specify a
+paired deployment study for a synthetic 400-job project. It compares
+assignment and buffer adaptation with frozen inference and
+constraint-programming alternatives. We distinguish the next-plan
+cost from cumulative gains on schedules that were actually deployed.
+\iffinalresults
+\CPAIORPrimaryResult
+\else
+This draft records the design. The locked experiment and its results are pending.
+\fi
+\end{abstract}
+
+\section{The decision after an execution}
+
+Consider a factory repeating a project with the same precedence
+constraints and workforce. After the first execution it knows one
+duration for each activity. It must commit planned starts, assignments
+and worker queues before the next execution. With further repetitions
+the factory observes more duration vectors. Updating duration estimates
+can improve scheduling immediately. Updating the policy can alter its
+decisions, while using planning time and exposing the factory to
+estimation error in the empirical training reward.
+
+We ask whether periodic updates to a pretrained COAML policy improve
+next-plan quality beyond refreshing the inputs to the same frozen model.
+The primary comparison uses buffer-policy updates. Assignment-policy
+updates and joint updates show which part of the construction policy
+responds to the available information. The solver arms test options for a
+factory that can afford periodic optimization. A gain after training is
+valuable only for the number of releases for which it persists. We
+therefore measure both quality at the training checkpoints and payoff
+at the physical release cadence.
+
+\subsection*{Related work}
+
+Proactive scheduling studies the tension between a short baseline and
+stable activity starts. Buffer allocation can protect vulnerable
+activities while preserving an overall length or deadline
+constraint. \cite{vonder2005,vonder2008}
+Structured reinforcement learning embeds a combinatorial optimizer in
+the policy. We use that structure for the assignment decision and
+optimize binary buffer actions conditional on the matching. \cite{hoppe,ppo}
+Wheatley uses learned scheduling rules for stochastic project durations.
+Its expected-duration objective provides a distinct comparison point for
+our focus on planned length and start delays. \cite{wheatley}
+Work on stochastic parallel scheduling also distinguishes what a
+scheduler learns from execution. Here the observed feedback is a
+complete duration vector and subsequent plans must respect both the
+project precedence graph and worker queues. \cite{benade}
+
+\newpage
+\section{Synthetic repeated projects}
+
+A graph has \(N\) productive activities, a dummy source, and a dummy
+sink. An assignment selects one eligible worker per activity. Each
+worker executes its assigned activities in the committed order. At
+execution, original precedence and worker order constrain the earliest
+start of each activity. A chosen buffer represents one unit of planned
+slack. Productive activity durations are positive integers and the two
+dummies have duration zero. The initial design pairs four stochastic
+laws on one 400-activity graph and holds its eligible workforce,
+precedence, and target means fixed across the four cases.
+
+Duration draws are stationary, independent across activities and
+executions conditional on a case, exogenous to assignments, and fully
+observed. The generator assigns a target mean \(\mu_j\) to each
+productive activity. The planner sees the public project and completed
+durations. Generator means, reliability classes, law parameters and
+future executions stay on the generator side of this boundary.
+
+\subsection*{Duration laws}
+
+For the uniform control we draw a fixed per-activity half-width from
+\(\{1,2,3,4\}\) and use the discrete distribution centred on its
+target mean. For the other families we share a set of three reliability
+classes across laws. Their proportions are \(0.2,0.5,0.3\) and their
+extension probability and multiplier pairs \((q,k)\) are
+\((0.1,1.2),(0.2,1.5),(0.4,1.6)\).
+Define \(a=\mu/[1+q(k-1)]\) and
+\(v=(k-1)\sqrt{q(1-q)}/[1+q(k-1)]\).
+
+\begin{center}
+\small
+\begin{tabular}{@{}lp{0.68\linewidth}@{}}
+\toprule
+Family & Construction before positive-integer rounding \\
+\midrule
+Two-point & \(a\) with probability \(1-q\) and \(ka\) with probability \(q\). \\
+Lognormal & The log variance is \(\log(1+v^2)\) and the log mean is
+\(\log(\mu)-\tfrac12\log(1+v^2)\). \\
+Gamma & Shape \(1/v^2\) and scale \(\mu v^2\). \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Both continuous families match the raw target mean and coefficient of
+variation of the corresponding two-point law. The implementation
+rounds with \(u=\max(1,\lfloor x+0.5\rfloor)\). For each parameter
+tuple the continuous families' discrete probability masses come from
+one million construction draws. Integerization can shift the moments
+and merge support points. Those achieved moments are a property of the
+cached probability masses, which define the physical and held-out
+duration laws.
+
+The design treats the pretrained checkpoint as a small-project policy
+trained with uniform durations and CP-LEX supervision. The historical
+archive includes uniform half-widths from 1 to 3 and unit-duration
+dummies. The test design uses half-widths from 1 to 4 and zero-duration
+dummies. The exact checkpoint training inputs are unavailable.
+The cohort checks topology overlap against the indexed development and
+historical sources it can access. This bounds what can be established
+about historical exposure.
+
+\newpage
+\section{Information, cost, and release chronology}
+
+Let \(H_h=(x^{(1)},\ldots,x^{(h)})\) be the available physical history.
+Inference and training use the unsmoothed empirical product law
+\[
+\widehat P_h=\bigotimes_{j=1}^{N+2}
+\left[\frac{1}{h}\sum_{r=1}^{h}\delta_{x^{(r)}_j}\right].
+\]
+The nominal duration \(p_{j,h}\) is the half-up rounded empirical
+mean. At \(h=1\) the empirical law concentrates on one joint duration
+vector. Sampling more simulator episodes from that prefix gives the
+learner more search opportunities with the same underlying observation.
+
+Each immutable plan \(S\) saves its planned starts \(s_j\), construction
+nominal vector \(p^S\), assigned workers, worker orders and binary buffer
+placements. \(\operatorname{Pred}_S(j)\) includes both immediate worker
+predecessors and original precedence predecessors. For a realized
+duration vector \(x\), evaluation follows their union in topological order,
+\[
+T_j(S,x)=\max\!\left(\{s_j\}\cup
+  \{T_i(S,x)+x_i:i\in\operatorname{Pred}_S(j)\}\right).
+\]
+With \(n=N+2\), define the cost components
+\[
+C_{\mathrm{plan}}(S)=\max_j(s_j+p^S_j),\qquad
+d(S,x)=\frac{1}{n}\sum_j\bigl(T_j(S,x)-s_j\bigr).
+\]
+The denominator includes the two dummies. Realized execution uses
+right shifts only and leaves the planned starts and length intact. The
+same planned length is used when a committed plan is carried forward.
+
+The empirical cost \(\widehat J_h(S;B)\) adds to \(C_{\mathrm{plan}}\)
+the mean delay on a bank \(B\) from \(\widehat P_h\). The external cost
+\(J_*(S)=C_{\mathrm{plan}}(S)+\mathbb E_{P_*}d(S,X)\) uses the held-out
+law, approximated by a common ordered bank of one million joint vectors
+per case. A realized cost adds the delay from the single next observed
+row. Physical observations, empirical reward draws, monitoring draws,
+solver optimization draws, and the external bank have distinct
+provenance. The external bank becomes available to the scorer after
+the protocol and committed schedules are locked.
+
+\subsection*{Commit and reveal}
+
+Save the zero-update Frozen COAML reference before training at \(h=1\).
+At every subsequent planning round refresh the nominal durations and
+features from \(H_h\). At the integer checkpoints \(h=2^k-1\), each
+adaptive arm trains on the current empirical law. A session continues
+from its previous learner state. Use greedy deployment after the
+checkpoint update and after each intermediate feature refresh.
+
+Commit all method plans at \(h\) before revealing \(x^{(h+1)}\).
+The first design has \(H=1023\), so the final prospective plan at \(H\)
+has an external score and no subsequent execution. At histories
+\(1,\ldots,H-1\), all methods use the same next vector and keep their
+own saved planned lengths in the realized comparison.
+
+\newpage
+\section{Scheduling and learning methods}
+
+Frozen COAML uses the pretrained assignment scorer and buffer predictor
+with the original greedy matching and threshold decisions. It rebuilds
+using updated nominal durations and duration features at every
+history. Each adaptive arm begins from the same pretrained checkpoint.
+Training constructs simulated plans by choosing a feasible matching
+first, then buffer bits conditional on that matching.
+
+\begin{description}
+\item[Assignment SRL.] Update the structured matching scorer using an
+actor and a critic with five-step temporal-difference targets. Truncate
+the target at a terminal step. Keep the buffer predictor weights fixed
+and apply it to the states the updated matcher reaches.
+\item[Buffer PPO.] Use the fixed assignment scorer and optimize the
+buffer policy using the executed feasible binary vector's conditional
+probability. Store behavior log probabilities, feasibility masks and
+value estimates. Use fresh rollout data at each update. A new buffer
+decision changes the state seen by subsequent matching calls.
+\item[Joint SRL and PPO.] Update both heads using a single batch of
+constructed plans. The heads share the per-step reward sequence and the
+same total episode cap used by either standalone method.
+\end{description}
+
+The reward for adding a construction step is
+\[
+r_t=-\frac{\widehat J_h(S_t;B)-\widehat J_h(S_{t-1};B)}{100}.
+\]
+Hold the empirical bank fixed within an episode. The partial-plan
+cost uses the assigned subgraph and divides its delay sum by the full
+project size \(n\). The empty cost is zero. The undiscounted return
+telescopes to the negative complete-plan cost divided by 100. Each
+completed episode also has a score on the monitoring bank shared across
+methods at its prefix.
+
+\subsection*{Solver comparators}
+
+CP-DET uses rounded empirical durations and minimizes nominal sink
+completion with zero buffers. Full CP-LEX can choose assignments,
+worker order and buffers under the inherited buffer limit. It minimizes
+padded nominal sink completion, then the sum of sampled sink-start
+delays. The stochastic solver uses a capped empirical optimization
+bank. Each solver plan is then measured on the same external cost used
+by the neural policies.
+
+Fixed-order CP-LEX fixes the current Frozen plan's assignments, queues
+and total buffer count. It attempts a reconstruction with every parent
+buffer bit fixed and a relocation with the count fixed. Both use the
+same optimization bank and priorities. Comparing the relocation with
+the reconstruction controls for timing changes introduced by the CP
+formulation. The exact Frozen parent is retained and scored alongside
+both solver variants. A time limit can return an incumbent, and a
+fallback can supply a feasible deployment. The analysis records those
+outcomes and carries forward the committed solver plan between
+scheduled solves.
+
+\newpage
+\section{Paired experiments and endpoints}
+
+Each comparison uses the available prefix and case bank shared by its
+methods. A history counts physical executions. Synthetic episodes and
+scenario counts describe computational budgets. The manifest declares
+the task matrix and histories. The protocol lock records the practical
+margin and common learning budget before the offline scorer runs.
+
+\begin{enumerate}
+\item[\textbf{A.}] Compare the zero-update reference at \(h=1\)
+with CP-DET and full CP-LEX. Score any valid incumbents and report solver
+coverage and fallbacks.
+\item[\textbf{B.}] Compare Frozen with its own initial reference
+as history grows. Track changes in the plan hash, planned length and
+external delay.
+\item[\textbf{C.}] Compare each single-head update with Frozen at
+the same checkpoint. The primary statistic is the mean paired Buffer
+PPO gain with equal weights across checkpoints and graph--law cases.
+It includes the post-training plan at \(h=1\) and the final prospective
+checkpoint.
+\item[\textbf{D.}] Compare the joint arm with each single-head arm
+and Frozen. Measure the paired interaction
+\(J_{\mathrm{joint}}-J_{\mathrm{SRL}}-J_{\mathrm{PPO}}+J_{\mathrm{Frozen}}\).
+A negative interaction corresponds to complementary reductions in cost.
+\item[\textbf{E.}] Compare fixed-order solver variants with the
+exact parent and with the unchanged-buffer reconstruction. Inspect
+both native objectives and external cost on fresh solves.
+\item[\textbf{F.}] Evaluate gains, cumulative payoff, harm and
+retrospective payback for all deployed comparators.
+\item[\textbf{G.}] In development, compare estimated single-buffer
+move differences with exact weighted enumeration on a small graph
+and a larger empirical reference bank on a larger graph. Use repeated
+independent paired banks to estimate ranking errors, sign resolution
+and regret of the selected move.
+\end{enumerate}
+
+For method \(m\), next-plan gain is
+\(G_{m,h}=J_*(S^{\mathrm{Frozen}}_h)-J_*(S^m_h)\).
+Positive gain favours the alternative. Expected cumulative gain sums
+these differences for every deployed plan \(h=1,\ldots,H-1\).
+Realized cumulative gain sums the paired cost differences on the next
+physical observations. At the checkpoint cadence, sustained
+improvement starts with the first checkpoint in the strictly positive
+suffix of gains. Payback is the first release from which cumulative
+gain stays strictly positive through the last release. Unreached
+endpoints are censored at the corresponding horizon.
+
+The development single-plan search holds the physical prefix, initial
+parent and wall-time budget fixed. It compares fixed-policy sampling,
+direct empirical improvement, and instance-specific policy updates.
+All three may retain the original candidate and select on a common
+independent empirical bank. Learned weights are discarded after this
+control. This answers a fixed-prefix search question akin to active
+search and has its own reporting table. \cite{active}
+
+\newpage
+\section{Next-plan results}
+
+\iffinalresults
+\CPAIORTransferResult
+
+\CPAIORPrimaryResult
+
+\begin{center}
+\small\CPAIORPrimaryByLaw
+\end{center}
+
+\reportfigure{history}{0.76}{Figure 1.}{External quality and paired gain
+at the checkpoint histories. The diamond marks the pre-training
+reference. Bars and shaded bands represent paired Monte Carlo
+precision. Positive gain favours the alternative.}
+
+\CPAIORRefreshResult
+\CPAIORInteractionResult
+\else
+\pending{The zero-update transfer comparison, Frozen refresh curve,
+single-head contrasts and joint interaction require the locked journals
+and verified held-out scenario vectors.}
+
+The main figure will display external cost and gain on a log history
+axis, with the pre-training reference distinct from the first
+post-training checkpoint. Law-specific curves will retain the graph and
+duration-law labels. The primary table reports each case's average over
+the same checkpoint histories and the Monte Carlo precision of the
+case comparison. The default within-project summary gives equal weight
+to each of its four laws.
+\fi
+
+\subsection*{Empirical and external performance}
+
+The empirical comparison scores the same saved plan at its archived
+observation prefix using the independently seeded monitoring law.
+For each pair of scores the planned component is identical. The gap
+reflects a difference in delay estimates attributable to the empirical
+law and the Monte Carlo draws. A policy can improve within-session
+monitored reward while its external decisions worsen across histories.
+Episode plots retain each history's monitoring bank and show completed
+episodes at their original indices. The empirical-to-external figure
+tracks these gaps for the checkpoint plans.
+
+\newpage
+\section{Deployment payoff and the buffer controls}
+
+\iffinalresults
+\begin{center}
+\small\CPAIORDeploymentTable
+\end{center}
+
+\smallskip
+Table entries show the average first expected gain \(G_1\), cumulative
+expected and realized gains, the range of attained expected payback
+indices and the number of censored series. Time is average planning
+plus training seconds per series. Native coverage gives fresh solver
+incumbents over fresh decisions. The companion compute table records
+fallbacks, timeouts, carried plans and archived offline scoring.
+
+\reportfigure{deployment}{0.72}{Figure 2.}{Expected and realized
+deployment gains and totals. The axis counts actual releases.}
+
+\CPAIORFixedResult
+\reportfigure{buffer_placement}{0.65}{Figure 3.}{Buffer locations for
+an archived parent and relocation with fixed assignments, worker
+queues and buffer count.}
+\else
+\pending{Deployment gains, harm, time, and payback require verified
+scores for the complete release sequence. The fixed-order result
+requires the exact Frozen parent and archived solve outcomes.}
+
+The expected and realized payoff curves will use the release index
+rather than the training index. Downside tables retain the frequency
+of harmful releases by duration law and the share of replicated
+streams harmed at the final release. Early losses and unreached
+payback can persist even if the last prospective plan looks
+competitive. Time and solver coverage are reported alongside gains so
+the comparison represents the computation a repeated factory would
+actually use.
+\fi
+
+\newpage
+\section{Development evidence, uncertainty, and scope}
+
+\iffinalresults
+\CPAIORGResult
+\CPAIORSearchResult
+\else
+\pending{The archived cluster diagnostic is required for reported
+buffer-ranking accuracy and the matched-budget search comparison.
+The small report fixtures verify archive processing.}
+\fi
+
+The common ordered bank induces covariance between methods, histories
+and replications in each case. We combine scenario differences within
+a case before computing the standard error of a mean or cumulative
+contrast. We combine the resulting case variances under independently
+seeded case banks. This precision measures error from held-out
+scenario sampling. The empirical-to-external gap also depends on how
+many physical executions were observed when the plan was built.
+Replicated histories and learner seeds permit separate within-case
+variation summaries. When several independent graphs are available at
+a size, the analysis resamples whole graphs with all their laws,
+methods and histories attached. One graph provides no estimate of
+between-project variation.
+
+The simulated setting excludes common shocks, time trends, unobserved
+durations and worker-dependent speeds. Performance claims apply to
+the tested information regime, objective, workforce and compute budget.
+The buffer-control result is conditional on the frozen worker orders
+and buffer count. The policy arms can reach different planning states
+and can change later assignments. The fixed-order comparison
+identifies achievable changes within its narrower feasible set.
+
+The journal, external score index, and scenario-vector hashes link
+each result to its committed snapshot. The results-to-claims register
+identifies the table rows used for numerical statements. Coverage
+tables identify unavailable cells and solver fallbacks. A practical
+conclusion about Buffer PPO depends on the locked primary comparison
+and its uncertainty.
+
+\newpage
+\begin{thebibliography}{9}
+\small
+\bibitem{vonder2005} S. Van de Vonder, E. Demeulemeester, W. Herroelen, and
+R. Leus. The use of buffers in project management.
+\emph{International Journal of Production Economics}, 2005.
+\href{https://doi.org/10.1016/j.ijpe.2004.08.004}{DOI}
+\bibitem{vonder2008} S. Van de Vonder, E. Demeulemeester, and W. Herroelen.
+Proactive heuristic procedures for robust project scheduling.
+\emph{European Journal of Operational Research}, 2008.
+\href{https://doi.org/10.1016/j.ejor.2006.10.061}{DOI}
+\bibitem{hoppe} H. Hoppe, L. Baty, L. Bouvier, A. Parmentier, and M. Schiffer.
+Structured reinforcement learning for combinatorial decision-making.
+\emph{NeurIPS}, 2025. \href{https://arxiv.org/abs/2505.19053}{arXiv}
+\bibitem{ppo} J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov.
+Proximal policy optimization algorithms, 2017.
+\href{https://arxiv.org/abs/1707.06347}{arXiv}
+\bibitem{wheatley} G. Infantes, S. Roussel, A. Jacquet, and E. Benazera.
+Learning to solve resource-constrained project scheduling problems
+with duration uncertainty using graph neural networks.
+\emph{ICTAI}, 2025. \href{https://arxiv.org/abs/2511.13214}{arXiv}
+\bibitem{benade} G. Benad\`e, R. Das, and T. Lavastida.
+Stochastic parallel scheduling with bandit feedback.
+\emph{SPAA}, 2025. \href{https://doi.org/10.1145/3694906.3743344}{DOI}
+\bibitem{active} A. Hottung, Y.-D. Kwon, and K. Tierney.
+Efficient active search for combinatorial optimization problems.
+\emph{ICLR}, 2022. \href{https://arxiv.org/abs/2106.05126}{arXiv}
+\end{thebibliography}
+\end{document}

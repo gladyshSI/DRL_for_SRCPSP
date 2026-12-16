@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "name": "uniform_three_group_bernoulli_60_v1",
+  "uniform_reference": "data/structured_rl/duration_law_comparison/uniform_bernoulli_60_v1_5eb68239e1cc",
+  "laws": [
+    {"name": "uniform", "a_min": 1, "a_max": 4},
+    {"name": "three_group_bernoulli"}
+  ]
+}

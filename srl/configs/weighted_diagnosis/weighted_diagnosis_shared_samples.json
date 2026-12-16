@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "bootstrap_samples": 2000,
+  "buffer_modes": [
+    "pretrained"
+  ],
+  "checkpoint_every": 50,
+  "checkpoint_path": "checkpoints/SimpleLinkValuePredictor_Coaml.pth",
+  "dataset_manifest_path": "data/structured_rl/stochastic_instances_v2/instance_manifest.json",
+  "device": "cuda:0",
+  "diagnostic_instances_per_size": 4,
+  "episodes": 200,
+  "evaluation_device": "cpu",
+  "evaluation_draw_index": 0,
+  "evaluation_instances_per_size": 16,
+  "interop_threads": 1,
+  "job_counts": [
+    32,
+    62
+  ],
+  "max_cached_instances": 8,
+  "name": "weighted_diagnosis_shared_samples",
+  "objective": {
+    "alpha": 1.0,
+    "kind": "weighted_sum",
+    "reward_scale": 100.0
+  },
+  "seeds": [
+    0,
+    1
+  ],
+  "test_scenarios": 4096,
+  "torch_threads": 4,
+  "train_instances_per_size": 16,
+  "training": {
+    "actor_target_estimator": "shared_samples",
+    "actor_update_every": 2,
+    "backward_noise": 0.1,
+    "batch_size": 16,
+    "forward_noise": 0.1,
+    "fy_noise": 0.1,
+    "skip_flat_actor_updates": true,
+    "train_scenarios": 256,
+    "validate_every": 10,
+    "validation_scenarios": 1024,
+    "warmup_critic_updates": 1000,
+    "warmup_episodes": 20
+  },
+  "validation_instances_per_size": 16,
+  "validation_scenarios": 1024
+}

@@ -21,8 +21,7 @@ def make_schedule_from_cplex_simple(problem: Problem, msol, rik) -> Schedule:
     return sch
 
 
-def cplex_simple(problem: Problem, p=None, time_limit=2, log_output=True) -> (Schedule, float):
-
+def build_cplex_simple(problem: Problem, p=None):
     tasks = list(range(problem.n_jobs))
     task_num = problem.n_jobs
     last_task = next(iter(problem.graph.get_end_ids()))
@@ -33,7 +32,7 @@ def cplex_simple(problem: Problem, p=None, time_limit=2, log_output=True) -> (Sc
         for j in js:
             edge_list.append((i, j))
 
-    if p == None:
+    if p is None:
         p = []
         for v in range(task_num):
             p.append(problem.jobs[v].get_duration())
@@ -68,8 +67,11 @@ def cplex_simple(problem: Problem, p=None, time_limit=2, log_output=True) -> (Sc
     # OBJECTIVE:
     # original:
     mdl.add(mdl.minimize(mdl.end_of(xi[last_task])))
+    return mdl, rik
 
-    # Solve the model
+
+def cplex_simple(problem: Problem, p=None, time_limit=2, log_output=True) -> (Schedule, float):
+    mdl, rik = build_cplex_simple(problem, p=p)
     msol = mdl.solve(TimeLimit=time_limit, log_output=log_output)
     gap = msol.get_objective_gap()
 
